@@ -29,6 +29,71 @@ def _mock_embedding(text: str) -> list:
     return base * 96  # 16 * 96 = 1536
 
 
+def chunk_text(text: str, chunk_size: int = 1000, chunk_overlap: int = 200) -> List[str]:
+    """Split text into overlapping chunks on word boundaries.
+
+    Chunks never exceed chunk_size characters and consecutive chunks
+    share roughly chunk_overlap characters of trailing/leading context.
+    """
+    text = text.strip()
+    if not text:
+        return []
+    if chunk_overlap >= chunk_size:
+        raise ValueError("chunk_overlap must be smaller than chunk_size")
+    if len(text) <= chunk_size:
+        return [text]
+
+    words = text.split()
+    chunks = []
+    current: List[str] = []
+    current_len = 0
+
+    for word in words:
+        word_len = len(word) + (1 if current else 0)
+        if current and current_len + word_len > chunk_size:
+            chunks.append(" ".join(current))
+            # Carry over a trailing window as leading context for the next chunk.
+            overlap_words: List[str] = []
+            overlap_len = 0
+            for w in reversed(current):
+                wl = len(w) + (1 if overlap_words else 0)
+                if overlap_len + wl > chunk_overlap:
+                    break
+                overlap_words.insert(0, w)
+                overlap_len += wl
+            current = overlap_words
+            current_len = overlap_len
+        current.append(word)
+        current_len += word_len
+
+    if current:
+        chunks.append(" ".join(current))
+    return chunks
+
+
+def add_document_chunks(chunks: List[str], source: str = None) -> int:
+    """Embed and store a list of text chunks; returns the number stored.
+
+    Embeds each chunk separately and inserts one row per chunk, so a
+    long document is retrieved at chunk granularity.
+    """
+    embeddings = None if MOCK_MODE else get_embeddings()
+    db = SessionLocal()
+    stored = 0
+    try:
+        for chunk in chunks:
+            embedding = _mock_embedding(chunk) if MOCK_MODE else embeddings.embed_query(chunk)
+            db.execute(
+                text("INSERT INTO documents (id, content, source, embedding) VALUES (gen_random_uuid(), :content, :source, CAST(:embedding AS vector))"),
+                {"content": chunk, "source": source, "embedding": embedding}
+            )
+            stored += 1
+        db.commit()
+        return stored
+    finally:
+        db.close()
+
+
 def add_document(content: str, source: str = None) -> str:
     """Add a document to the vector database."""
     db = SessionLocal()

@@ -43,6 +43,9 @@ def planner_node(state: dict) -> dict:
     chain = prompt | llm
     response = chain.invoke({"question": state["question"]})
 
+    from monitoring.usage import extract_usage, accumulate_usage
+    usage = accumulate_usage(state.get("usage", {}), extract_usage(response))
+
     text = response.content
     match = re.search(r'\[.*?\]', text, re.DOTALL)
     if match:
@@ -53,4 +56,4 @@ def planner_node(state: dict) -> dict:
     else:
         plan = [state["question"]]
 
-    return {"plan": plan}
+    return {"plan": plan, "usage": usage}

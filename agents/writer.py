@@ -40,4 +40,8 @@ def writer_node(state: dict) -> dict:
         "findings": state["research_findings"],
         "critique": state.get("critique", "None")
     })
-    return {"draft_answer": response.content}
+
+    from monitoring.usage import extract_usage, accumulate_usage
+    usage = accumulate_usage(state.get("usage", {}), extract_usage(response))
+
+    return {"draft_answer": response.content, "usage": usage}

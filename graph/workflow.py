@@ -1,6 +1,6 @@
 """LangGraph workflow: orchestrates the multi-agent collaboration."""
 from langgraph.graph import StateGraph, END
-from typing import TypedDict, List
+from typing import TypedDict, List, Dict
 from agents.planner import planner_node
 from agents.researcher import researcher_node
 from agents.writer import writer_node
@@ -17,6 +17,7 @@ class ResearchState(TypedDict):
     final_answer: str
     iterations: int
     max_iterations: int
+    usage: Dict[str, int]
 
 
 def create_research_workflow():

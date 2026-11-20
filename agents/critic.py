@@ -39,13 +39,17 @@ def critic_node(state: dict) -> dict:
         "draft": state["draft_answer"]
     })
 
+    from monitoring.usage import extract_usage, accumulate_usage
+    usage = accumulate_usage(state.get("usage", {}), extract_usage(response))
+
     critique_text = response.content
     approved = "STATUS: APPROVED" in critique_text.upper()
 
     return {
         "critique": critique_text,
         "final_answer": state["draft_answer"] if approved else "",
-        "iterations": state.get("iterations", 0) + 1
+        "iterations": state.get("iterations", 0) + 1,
+        "usage": usage
     }
 
 

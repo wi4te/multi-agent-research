@@ -16,8 +16,8 @@ User Question
      |              |              |     |           |
      |              |              |   END      Writer (revise)
      v              v              v
-  Sub-tasks     RAG + Web     Draft Answer
-                Search        + Critique
+  Sub-tasks     Tool calls    Draft Answer
+                (vector+web)  + Critique
 ```
 
 **Tech Stack:**
@@ -27,7 +27,11 @@ User Question
 | API Server | FastAPI + Uvicorn | REST API endpoints |
 | Agent Orchestration | LangGraph | Multi-agent workflow graph |
 | LLM | AWS Bedrock (Claude) | Language model for all agents |
-| Vector Database | PostgreSQL + pgvector | Document storage & similarity search |
+| Embeddings | AWS Bedrock (Titan, 1536-dim) | Embedding for document chunks & queries |
+| Vector Database | PostgreSQL + pgvector | Chunk storage & LLM-invoked similarity search |
+| Web Search | DuckDuckGo (`ddgs`, keyless) | LLM-invoked live web search tool |
+| Tool Use | LangChain function calling (`bind_tools`) | Bounded tool loop in the Researcher agent |
+| Observability | Structured request logging | Latency, token usage, estimated cost |
 | Containerization | Docker + Docker Compose | Local development & deployment |
 | CI/CD | GitHub Actions + AWS ECR | Automated build & deploy |
 | Hosting | AWS EC2 | Cloud deployment |
@@ -35,9 +39,16 @@ User Question
 ## Agents
 
 - **Planner** - Decomposes the question into focused sub-tasks
-- **Researcher** - Gathers information via RAG (vector search) and web search
+- **Researcher** - LLM-driven tool use: invokes vector-search and web-search tools via function calling, then synthesizes findings
 - **Writer** - Synthesizes research findings into a coherent answer
 - **Critic** - Reviews the draft and decides if revision is needed
+
+## Document Ingestion
+
+`POST /documents` ingests self-supplied text: it splits the input into
+overlapping word-boundary chunks (default 1000 chars, 200 overlap), embeds
+each chunk with Titan (1536-dim), and stores one row per chunk so long
+documents are retrieved at chunk granularity.
 
 ## Local Development
 
@@ -64,9 +75,9 @@ The app will be available at `http://localhost:8000`.
 
 ### Mock Mode
 
-By default, the app runs in **mock mode** (set in `.env.example`), which returns placeholder responses without requiring AWS credentials. This is useful for testing the API and workflow logic.
+By default, the app runs in **mock mode** (set in `.env.example`), which returns placeholder responses without requiring AWS credentials. This is useful for testing the API and workflow logic. Web search also returns placeholder results in mock mode, so no network access is needed.
 
-To use real AWS Bedrock responses, set `MOCK_MODE=false` in your `.env` file and configure your AWS credentials.
+To use real AWS Bedrock responses and live DuckDuckGo search, set `MOCK_MODE=false` in your `.env` file and configure your AWS credentials.
 
 ### Seeding the Knowledge Base
 
@@ -83,8 +94,28 @@ docker compose exec app python scripts/seed_data.py
 | `GET` | `/` | Service health check and status |
 | `GET` | `/health` | Health check |
 | `POST` | `/research` | Submit a research question |
-| `POST` | `/documents` | Add a document to the knowledge base |
+| `POST` | `/documents` | Ingest text: chunk, embed, and store in the vector DB |
 | `GET` | `/search?q=...` | Search the vector database |
+
+### Example: Ingest a Document
+
+```bash
+curl -X POST http://localhost:8000/documents \
+  -H "Content-Type: application/json" \
+  -d '{"content": "Long text to ingest...", "source": "my_notes.txt"}'
+```
+
+Response:
+
+```json
+{"status": "ok", "chunks_stored": 3}
+```
+
+### Example: Vector Search
+
+```bash
+curl "http://localhost:8000/search?q=vector%20databases&k=5"
+```
 
 ### Example: Research Query
 
@@ -123,8 +154,10 @@ multi_agent_research/
 ├── graph/              # LangGraph workflow
 │   └── workflow.py     # Agent orchestration graph
 ├── tools/              # Agent tools
-│   ├── vector_search.py # pgvector similarity search
-│   └── web_search.py   # Web search tool
+│   ├── vector_search.py # Chunking + pgvector similarity search
+│   └── web_search.py   # DuckDuckGo web search (mock in MOCK_MODE)
+├── monitoring/         # Usage & cost tracking
+│   └── usage.py        # Token extraction, cost estimation, request logging
 ├── scripts/            # Utility scripts
 │   └── seed_data.py    # Populate vector DB with sample docs
 ├── tests/              # Test suite
@@ -137,6 +170,21 @@ multi_agent_research/
 ├── requirements.txt    # Production dependencies
 └── requirements-dev.txt # Development dependencies
 ```
+
+## Monitoring
+
+Every `/research` request is logged on completion with:
+
+- **Latency** (ms, wall-clock across the full agent workflow)
+- **Token usage** (input/output, summed across all agent LLM calls)
+- **Estimated cost** (USD, at Bedrock list prices; override via
+  `LLM_INPUT_PRICE_PER_1K` / `LLM_OUTPUT_PRICE_PER_1K`)
+
+```
+INFO: research_request question='What is RAG...' latency_ms=12400 input_tokens=3820 output_tokens=1902 est_cost_usd=0.04095
+```
+
+Cost figures are estimates based on list pricing, not billing data.
 
 ## Deployment
 

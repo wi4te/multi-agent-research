@@ -37,3 +37,7 @@ logs/
 # Test caches
 .coverage
 htmlcov/
+
+# Evaluation artifacts (generated, not source)
+evaluation/report.md
+evaluation/results.json

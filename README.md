@@ -186,6 +186,21 @@ INFO: research_request question='What is RAG...' latency_ms=12400 input_tokens=3
 
 Cost figures are estimates based on list pricing, not billing data.
 
+## Evaluation Harness
+
+`evaluation/` contains a labeled dataset (10 documents, 18 questions) and a
+harness measuring **retrieval hit@5** and **tool-choice accuracy**:
+
+```bash
+python -m evaluation.run_eval           # structural: validate dataset + wiring (offline)
+python -m evaluation.run_eval --full    # real metrics: needs MOCK_MODE=false, DB, AWS
+```
+
+Structural mode never touches the network or database and its report is
+explicitly not a performance measurement. Real numbers come only from
+`--full`; measure before and after any pipeline change. Artifacts
+(`report.md`, `results.json`) are gitignored.
+
 ## Deployment
 
 ### CI/CD Pipeline

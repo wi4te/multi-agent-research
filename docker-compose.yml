@@ -19,9 +19,12 @@ services:
       timeout: 5s
       retries: 5
 
-  # FastAPI application - uses pre-built image from ECR
+  # FastAPI application - built locally for development, or pulled from
+  # ECR in production when ECR_REGISTRY/ECR_REPOSITORY are set in .env
   app:
-    image: ${ECR_REGISTRY}/${ECR_REPOSITORY}:latest
+    build:
+      context: .
+    image: ${ECR_REGISTRY:-localhost}/${ECR_REPOSITORY:-multi-agent-research}:latest
     container_name: research_app
     ports:
       - "8000:8000"
@@ -29,7 +32,6 @@ services:
       - .env
     environment:
       DATABASE_URL: postgresql+psycopg://postgres:postgres@db:5432/research
-      MOCK_MODE: "false"
     depends_on:
       db:
         condition: service_healthy
